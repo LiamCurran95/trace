@@ -23,6 +23,18 @@ type StravaActivitySummary = {
 
 type ActivityRow = typeof activities.$inferInsert;
 
+// Strava caps requests per 15 minutes and per day across the whole app, not
+// per user, and answers 429 once the cap is hit.
+export class StravaRateLimitError extends Error {
+  constructor() {
+    super("Strava rate limit reached");
+    this.name = "StravaRateLimitError";
+  }
+}
+
+const failed = async (what: string, res: Response) =>
+  res.status === 429 ? new StravaRateLimitError() : new Error(`Strava ${what} failed: ${res.status} ${await res.text()}`);
+
 // Google's polyline algorithm, decode side (Strava's summary_polyline uses it).
 export function decodePolyline(encoded: string, precision = 5): [number, number][] {
   const factor = Math.pow(10, precision);
@@ -86,7 +98,7 @@ export async function getValidAccessToken(userId: string): Promise<string> {
     }),
   });
   if (!res.ok) {
-    throw new Error(`Strava token refresh failed: ${res.status} ${await res.text()}`);
+    throw await failed("token refresh", res);
   }
   const refreshed: StravaTokenResponse = await res.json();
 
@@ -112,7 +124,7 @@ export async function listAthleteActivities(
 
   const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!res.ok) {
-    throw new Error(`Strava list activities failed: ${res.status} ${await res.text()}`);
+    throw await failed("list activities", res);
   }
   return res.json();
 }
@@ -125,7 +137,7 @@ export async function getActivity(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) {
-    throw new Error(`Strava get activity failed: ${res.status} ${await res.text()}`);
+    throw await failed("get activity", res);
   }
   return res.json();
 }

@@ -30,13 +30,20 @@ export default function RunsMap({
   const [mode, setMode] = useState<"static" | "playback">("static");
   const [theme, setTheme] = useState<Theme>("light");
   const [importState, setImportState] = useState<
-    { status: "idle" } | { status: "loading" } | { status: "done"; imported: number } | { status: "error" }
+    { status: "idle" } | { status: "loading" } | { status: "done"; imported: number } | { status: "busy"; imported: number } | { status: "error" }
   >({ status: "idle" });
 
   async function importHistory() {
     setImportState({ status: "loading" });
     try {
       const res = await fetch("/api/strava/import", { method: "POST" });
+      if (res.status === 429) {
+        // Strava's request limit was hit part-way; whatever came through is saved.
+        const { imported } = await res.json();
+        setImportState({ status: "busy", imported });
+        router.refresh();
+        return;
+      }
       if (!res.ok) throw new Error("import failed");
       const { imported } = await res.json();
       setImportState({ status: "done", imported });
@@ -243,6 +250,13 @@ export default function RunsMap({
                 {importState.status === "done" && (
                   <div style={{ fontSize: 11, color: p.muted, marginTop: 6 }}>
                     Imported {importState.imported} run{importState.imported === 1 ? "" : "s"}.
+                  </div>
+                )}
+                {importState.status === "busy" && (
+                  <div style={{ fontSize: 11, color: p.red, marginTop: 6 }}>
+                    Strava is limiting requests right now.{" "}
+                    {importState.imported > 0 && `Imported ${importState.imported} run${importState.imported === 1 ? "" : "s"} so far. `}
+                    Try again in 15 minutes to get the rest.
                   </div>
                 )}
                 {importState.status === "error" && (

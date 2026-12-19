@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { accounts, activities } from "@/db/schema";
+import { accounts, activities, users } from "@/db/schema";
 import { getValidAccessToken, getActivity, isTrackedRunType, toActivityRow } from "@/lib/strava";
 
 // Strava's one-time subscription validation handshake — echo hub.challenge
@@ -41,8 +41,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (event.object_type === "athlete" && event.updates?.authorized === "false") {
-      // Deauthorization — remove the stored account/tokens, per Strava's data retention rules.
-      await db.delete(accounts).where(eq(accounts.userId, account.userId));
+      // Deauthorization — remove everything held for this athlete, per Strava's
+      // data retention rules. Deleting the user cascades to their tokens,
+      // sessions and runs.
+      await db.delete(users).where(eq(users.id, account.userId));
       return NextResponse.json({ ok: true });
     }
 

@@ -104,9 +104,12 @@ export default async function Home({
             </div>
           </div>
 
-          <div style={{ borderTop: "1px solid #000", paddingTop: 8, ...label }}>
-            <span style={{ color: NASA_RED }}>1</span> Sign in · <span style={{ color: NASA_RED }}>2</span> Import ·{" "}
-            <span style={{ color: NASA_RED }}>3</span> Replay
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderTop: "1px solid #000", paddingTop: 8, ...label }}>
+            <span>
+              <span style={{ color: NASA_RED }}>1</span> Sign in · <span style={{ color: NASA_RED }}>2</span> Import ·{" "}
+              <span style={{ color: NASA_RED }}>3</span> Replay
+            </span>
+            <Link href="/privacy">Privacy</Link>
           </div>
         </div>
       </main>
