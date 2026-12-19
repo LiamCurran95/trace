@@ -87,7 +87,6 @@ export default function RunsMap({
                 {theme === "dark" ? "Day" : "Night"}
               </button>
             </div>
-            <span style={labelStyle(p)}>Run mapping system</span>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 12 }}>
               <span style={{ color: p.muted }}>{userName ?? "Signed in"}</span>
               {demo ? (
