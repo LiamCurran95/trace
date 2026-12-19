@@ -92,6 +92,10 @@ export function MapCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme]);
 
+  // Playback draws every run in the accent red, so the early (oldest) runs
+  // don't appear grey on the map. The all-runs view fades old runs to grey.
+  const runColor = (run: Run) => (mode === "playback" ? palettes[theme].red : recencyColor(dateFraction(run.date), theme));
+
   function render() {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
@@ -108,7 +112,7 @@ export function MapCanvas({
       if (points.length < 2) continue;
       lineFeatures.push({
         type: "Feature" as const,
-        properties: { color: recencyColor(dateFraction(run.date), theme) },
+        properties: { color: runColor(run) },
         geometry: { type: "LineString" as const, coordinates: points },
       });
     }
@@ -126,7 +130,7 @@ export function MapCanvas({
           ? [
               {
                 type: "Feature",
-                properties: { color: recencyColor(dateFraction(run.date), theme) },
+                properties: { color: runColor(run) },
                 geometry: { type: "Point", coordinates: tip },
               },
             ]
