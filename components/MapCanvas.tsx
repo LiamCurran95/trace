@@ -1,46 +1,51 @@
 "use client";
 
 // Draws the filtered runs as Mapbox polylines, either all-at-once (static)
-// or progressively revealed (playback).
+// or progressively revealed (playback). During playback the camera follows the
+// tip of the run being drawn.
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import type { Run } from "@/lib/types";
-import { palettes, recencyColor, type Theme } from "@/lib/palette";
+import { palettes, type Theme } from "@/lib/palette";
+
+// How closely the camera follows. Faster playback zooms out and tightens the
+// follow, so the tip stays on screen.
+const followZoom = (speed: number) => 14 - Math.log2(speed) / 2;
+const followLagSeconds = (speed: number) => 0.3 / Math.sqrt(speed);
 
 mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "";
 
 export function MapCanvas({
   runs,
-  allRuns,
   mode,
   theme,
   playbackRunIndex,
   playbackPointIndex,
+  playbackSpeed,
+  playing,
 }: {
   runs: Run[];
-  // Full (unfiltered) run set — recency color is scaled against this so a
-  // run's color doesn't shift when the year filter narrows `runs`.
-  allRuns: Run[];
   mode: "static" | "playback";
   theme: Theme;
   playbackRunIndex: number;
   playbackPointIndex: number;
+  playbackSpeed: number;
+  playing: boolean;
 }) {
-  const { minDate, maxDate } = useMemo(() => {
-    const dates = allRuns.map((r) => new Date(r.date).getTime());
-    return { minDate: Math.min(...dates), maxDate: Math.max(...dates) };
-  }, [allRuns]);
-
-  function dateFraction(iso: string) {
-    const t = new Date(iso).getTime();
-    return maxDate === minDate ? 1 : (t - minDate) / (maxDate - minDate);
-  }
-
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const loadedRef = useRef(false);
+  const followRef = useRef({
+    target: null as [number, number] | null,
+    zoom: null as number | null, // null once the user picks their own zoom
+    lag: followLagSeconds(1),
+    released: false, // the user dragged away; picked up again at the next run or play
+    pointerDown: false,
+    wheelUntil: 0,
+    frame: null as number | null,
+  });
 
   // Init map once.
   useEffect(() => {
@@ -55,6 +60,25 @@ export function MapCanvas({
       zoom: 12,
     });
     mapRef.current = map;
+
+    // The user's own gestures win over the follow camera.
+    const follow = followRef.current;
+    const container = map.getCanvasContainer();
+    const onPointerDown = () => (follow.pointerDown = true);
+    const onPointerUp = () => (follow.pointerDown = false);
+    const onWheel = () => (follow.wheelUntil = performance.now() + 300);
+    container.addEventListener("pointerdown", onPointerDown, { capture: true });
+    container.addEventListener("wheel", onWheel, { capture: true, passive: true });
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    map.on("dragstart", (e) => {
+      if (e.originalEvent) follow.released = true;
+    });
+    map.on("zoomstart", (e) => {
+      // Mapbox sets this for user gestures, but its types leave it out.
+      if ((e as { originalEvent?: Event }).originalEvent) follow.zoom = null;
+    });
+
     map.on("load", () => {
       loadedRef.current = true;
       map.addSource("runs", { type: "geojson", data: emptyFC() });
@@ -64,9 +88,8 @@ export function MapCanvas({
         source: "runs",
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": ["get", "color"],
+          "line-color": palettes[theme].red,
           "line-width": 2.5,
-          "line-opacity": 0.9,
         },
       });
       map.addSource("tip", { type: "geojson", data: emptyFC() });
@@ -76,25 +99,26 @@ export function MapCanvas({
         source: "tip",
         paint: {
           "circle-radius": 6,
-          "circle-color": ["get", "color"],
+          "circle-color": palettes[theme].red,
           "circle-stroke-width": 2,
           "circle-stroke-color": palettes[theme].bg,
         },
       });
       render();
-      fitToRuns();
+      if (mode === "playback") startFollowing();
+      else fitToRuns();
     });
     return () => {
+      stopFollowing();
+      follow.pointerDown = false;
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
       map.remove();
       mapRef.current = null;
       loadedRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme]);
-
-  // Playback draws every run in the accent red, so the early (oldest) runs
-  // don't appear grey on the map. The all-runs view fades old runs to grey.
-  const runColor = (run: Run) => (mode === "playback" ? palettes[theme].red : recencyColor(dateFraction(run.date), theme));
 
   function render() {
     const map = mapRef.current;
@@ -112,7 +136,7 @@ export function MapCanvas({
       if (points.length < 2) continue;
       lineFeatures.push({
         type: "Feature" as const,
-        properties: { color: runColor(run) },
+        properties: {},
         geometry: { type: "LineString" as const, coordinates: points },
       });
     }
@@ -130,7 +154,7 @@ export function MapCanvas({
           ? [
               {
                 type: "Feature",
-                properties: { color: runColor(run) },
+                properties: {},
                 geometry: { type: "Point", coordinates: tip },
               },
             ]
@@ -151,18 +175,89 @@ export function MapCanvas({
     }
   }
 
+  function stopFollowing() {
+    const follow = followRef.current;
+    if (follow.frame != null) cancelAnimationFrame(follow.frame);
+    follow.frame = null;
+  }
+
+  // Glide towards the target every frame, and stop once there, so a paused map
+  // can be panned freely.
+  function startFollowing() {
+    const follow = followRef.current;
+    if (follow.frame != null || !loadedRef.current) return;
+    mapRef.current?.stop(); // end any fit-to-runs animation
+
+    let last = performance.now();
+    const step = (now: number) => {
+      const map = mapRef.current;
+      follow.frame = null;
+      if (!map || !follow.target || follow.released) return;
+      const dt = Math.max(0, now - last) / 1000;
+      last = now;
+
+      const userActive = follow.pointerDown || now < follow.wheelUntil || map.isMoving();
+      if (!userActive) {
+        const target = mapboxgl.LngLat.convert(follow.target);
+        const center = map.getCenter();
+        const zoom = map.getZoom();
+        const targetZoom = follow.zoom ?? zoom;
+        const from = map.project(center);
+        const to = map.project(target);
+        const distance = Math.hypot(to.x - from.x, to.y - from.y);
+        const { clientWidth, clientHeight } = map.getContainer();
+
+        // Nearby runs are glided to; a run in another city is cut to.
+        const far = distance > 3 * Math.max(clientWidth, clientHeight);
+        const arrived = distance < 0.5 && Math.abs(targetZoom - zoom) < 0.005;
+        if (far || arrived) {
+          map.jumpTo({ center: target, zoom: targetZoom });
+          return;
+        }
+        const t = 1 - Math.exp(-dt / follow.lag);
+        map.jumpTo({
+          center: [center.lng + (target.lng - center.lng) * t, center.lat + (target.lat - center.lat) * t],
+          zoom: zoom + (targetZoom - zoom) * t,
+        });
+      }
+      follow.frame = requestAnimationFrame(step);
+    };
+    follow.frame = requestAnimationFrame(step);
+  }
+
   // Re-render line/tip data on every change (including playback ticks).
   useEffect(() => {
     render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runs, mode, playbackRunIndex, playbackPointIndex]);
 
-  // Fit bounds only when the run set itself changes (e.g. year filter) —
-  // not on every playback tick, or the view would jitter as routes are drawn.
+  // The all-runs view fits every run; it refits when the run set changes (e.g.
+  // year filter) and on the way back from playback.
   useEffect(() => {
-    fitToRuns();
+    if (mode === "static") fitToRuns();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runs]);
+  }, [runs, mode]);
+
+  // Entering playback or changing speed sets the zoom, replacing the user's own.
+  useEffect(() => {
+    followRef.current.zoom = followZoom(playbackSpeed);
+    followRef.current.lag = followLagSeconds(playbackSpeed);
+  }, [mode, playbackSpeed]);
+
+  // Each new run, or pressing play, picks the camera back up if the user had
+  // dragged away.
+  useEffect(() => {
+    followRef.current.released = false;
+  }, [runs, mode, playbackRunIndex, playing]);
+
+  // Point the camera at the tip as it moves.
+  useEffect(() => {
+    const points = mode === "playback" ? runs[playbackRunIndex]?.points : undefined;
+    const tip = points?.[Math.min(playbackPointIndex, points.length - 1)];
+    followRef.current.target = tip ?? null;
+    if (tip) startFollowing();
+    else stopFollowing();
+  }, [runs, mode, playbackRunIndex, playbackPointIndex, playbackSpeed]);
 
   return <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />;
 }

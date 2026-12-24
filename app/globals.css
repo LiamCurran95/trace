@@ -75,3 +75,59 @@ a {
     width: min(100%, 42vh);
   }
 }
+
+/* Runs map: a fixed sidebar beside the map; on narrow screens it slides over the map from a tab. */
+.runs-nav {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 300px;
+}
+
+.runs-sidebar {
+  height: 100%;
+}
+
+.runs-nav-tab {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .runs-nav {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(300px, calc(100vw - 56px));
+    transition: transform 0.2s ease;
+  }
+
+  .runs-nav[data-open="false"] {
+    transform: translateX(-100%);
+  }
+
+  /* Hidden, not just off screen, so its controls can't be tabbed to. */
+  .runs-sidebar {
+    transition: visibility 0.2s;
+  }
+
+  .runs-nav[data-open="false"] .runs-sidebar {
+    visibility: hidden;
+  }
+
+  .runs-nav-tab {
+    position: absolute;
+    top: 24px;
+    left: 100%;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 48px;
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .runs-nav,
+  .runs-sidebar {
+    transition: none;
+  }
+}
