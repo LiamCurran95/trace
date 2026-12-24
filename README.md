@@ -16,7 +16,7 @@ Add `?demo` to the URL to open the map with a made-up runner's history around Be
 
 - **Sign-in:** Auth.js with Strava OAuth and token refresh (`auth.ts`).
 - **Data:** a signed-in user imports their history (`app/api/strava/import`), and Strava webhooks keep it current (`app/api/strava/webhook`). Activities are stored in PostgreSQL through Drizzle (`db/`).
-- **Map:** `components/MapCanvas.tsx` draws the runs with Mapbox GL, coloured by how recent they are. `hooks/usePlayback.ts` drives the playback.
+- **Map:** `components/MapCanvas.tsx` draws the runs with Mapbox GL, and follows the current run during playback. `hooks/usePlayback.ts` drives the playback.
 
 ## Running it
 
