@@ -6,10 +6,11 @@
 // 1970s NASA graphics standards manual: a red band, numbered sections, black
 // rules, square controls and a spec table.
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MapCanvas } from "@/components/MapCanvas";
+import { RunCard } from "@/components/RunCard";
 import { usePlayback } from "@/hooks/usePlayback";
 import type { Run } from "@/lib/types";
 import { FONT, palettes, type Palette, type Theme } from "@/lib/palette";
@@ -65,6 +66,29 @@ export default function RunsMap({
   const totalKm = useMemo(() => runs.reduce((sum, r) => sum + r.distanceKm, 0), [runs]);
   const playback = usePlayback(runs);
   const p = palettes[theme];
+
+  // The runs under the last click on the map, newest first, and which one is open.
+  const [picked, setPicked] = useState<{ runs: Run[]; index: number } | null>(null);
+  const pickRuns = useCallback(
+    (ids: string[]) => {
+      const under = new Set(ids);
+      const found = runs.filter((r) => under.has(r.id)).reverse();
+      setPicked(found.length > 0 ? { runs: found, index: 0 } : null);
+    },
+    [runs]
+  );
+  const closeCard = useCallback(() => setPicked(null), []);
+  const pickedRun = picked?.runs[picked.index] ?? null;
+
+  // Changing the year or the view clears the pick, which may not be on the map any more.
+  const changeYear = (y: string) => {
+    setYear(y);
+    setPicked(null);
+  };
+  const changeMode = (m: "static" | "playback") => {
+    setMode(m);
+    setPicked(null);
+  };
 
   return (
     <div style={{ position: "fixed", inset: 0, display: "flex", overflow: "hidden", background: p.bg, fontFamily: FONT }}>
@@ -136,7 +160,7 @@ export default function RunsMap({
                 {(["static", "playback"] as const).map((m, i) => (
                   <button
                     key={m}
-                    onClick={() => setMode(m)}
+                    onClick={() => changeMode(m)}
                     style={{
                       ...cellStyle(mode === m, p),
                       border: "none",
@@ -209,12 +233,12 @@ export default function RunsMap({
             <section style={{ flex: 1 }}>
               <SectionHead number="2" title="Year" p={p} />
               <div style={{ display: "flex", flexDirection: "column" }}>
-                <button onClick={() => setYear("all")} style={rowStyle(year === "all", p)}>
+                <button onClick={() => changeYear("all")} style={rowStyle(year === "all", p)}>
                   <span>All years</span>
                   <span>{allRuns.length}</span>
                 </button>
                 {runsPerYear.map(([y, count]) => (
-                  <button key={y} onClick={() => setYear(y)} style={rowStyle(year === y, p)}>
+                  <button key={y} onClick={() => changeYear(y)} style={rowStyle(year === y, p)}>
                     <span>{y}</span>
                     <span>{count}</span>
                   </button>
@@ -293,7 +317,25 @@ export default function RunsMap({
           playbackPointIndex={playback.pointIndex}
           playbackSpeed={playback.speed}
           playing={playback.playing}
+          selectedId={pickedRun?.id ?? null}
+          onPick={pickRuns}
         />
+        {picked && pickedRun && (
+          <RunCard
+            run={pickedRun}
+            position={picked.index + 1}
+            count={picked.runs.length}
+            onStep={(by) =>
+              setPicked({ ...picked, index: (picked.index + by + picked.runs.length) % picked.runs.length })
+            }
+            onPlay={() => {
+              changeMode("playback");
+              playback.playFrom(Math.max(0, runs.findIndex((r) => r.id === pickedRun.id)));
+            }}
+            onClose={closeCard}
+            p={p}
+          />
+        )}
       </div>
     </div>
   );

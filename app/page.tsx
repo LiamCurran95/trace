@@ -128,6 +128,7 @@ export default async function Home({
     name: row.name,
     distanceKm: Number(row.distanceMeters) / 1000,
     points: row.points,
+    stravaUrl: `https://www.strava.com/activities/${row.stravaActivityId}`,
   }));
 
   return <RunsMap runs={runs} userName={session.user.name} />;

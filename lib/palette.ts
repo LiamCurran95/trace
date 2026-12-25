@@ -8,6 +8,7 @@ export type Palette = {
   muted: string; // labels and captions
   faint: string; // hairlines
   red: string; // the one accent
+  redFaded: string; // runs behind a picked one; solid, as see-through lines blotch where they overlap
   onInk: string; // text on an ink-filled button
 };
 
@@ -25,6 +26,7 @@ export const palettes: Record<Theme, Palette> = {
     muted: "#6b6b6b",
     faint: "#d6d6d3",
     red: NASA_RED,
+    redFaded: "#f8c3bb",
     onInk: "#ffffff",
   },
   dark: {
@@ -34,6 +36,7 @@ export const palettes: Record<Theme, Palette> = {
     muted: "#8c8c8c",
     faint: "#333333",
     red: NASA_RED,
+    redFaded: "#6b2c22",
     onInk: "#000000",
   },
 } as const;

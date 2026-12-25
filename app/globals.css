@@ -125,6 +125,25 @@ a {
   }
 }
 
+/* The picked run's card: top right of the map, along the bottom on narrow screens. */
+.run-card {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  width: 280px;
+  padding: 8px 16px 16px;
+}
+
+@media (max-width: 720px) {
+  .run-card {
+    top: auto;
+    right: 12px;
+    bottom: 36px; /* clear of the Mapbox logo and credits */
+    left: 12px;
+    width: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .runs-nav,
   .runs-sidebar {
