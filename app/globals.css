@@ -125,6 +125,50 @@ a {
   }
 }
 
+/* Poster dialog: the preview beside its controls; stacked on narrow screens. */
+.poster-dialog {
+  margin: auto;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+.poster-dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.poster-body {
+  display: grid;
+  grid-template-columns: auto 240px;
+  gap: 24px;
+  padding: 24px;
+}
+
+.poster-preview {
+  display: block;
+  height: min(76dvh, 900px);
+  aspect-ratio: 1000 / 1414;
+}
+
+.poster-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .poster-body {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .poster-preview {
+    height: auto;
+    width: min(100%, 38dvh);
+    justify-self: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .runs-nav,
   .runs-sidebar {

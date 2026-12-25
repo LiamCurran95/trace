@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MapCanvas } from "@/components/MapCanvas";
+import { PosterDialog } from "@/components/PosterDialog";
 import { usePlayback } from "@/hooks/usePlayback";
 import type { Run } from "@/lib/types";
 import { FONT, palettes, type Palette, type Theme } from "@/lib/palette";
@@ -28,6 +29,7 @@ export default function RunsMap({
   const [year, setYear] = useState<string>("all");
   const [mode, setMode] = useState<"static" | "playback">("static");
   const [navOpen, setNavOpen] = useState(false); // narrow screens only
+  const [posterOpen, setPosterOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("light");
   const [importState, setImportState] = useState<
     { status: "idle" } | { status: "loading" } | { status: "done"; imported: number } | { status: "busy"; imported: number } | { status: "error" }
@@ -233,6 +235,12 @@ export default function RunsMap({
                 <dd>{demo ? "Sample data" : "Strava"}</dd>
               </dl>
 
+              {runs.length > 0 && (
+                <button onClick={() => setPosterOpen(true)} style={{ ...cellStyle(false, p), width: "100%", padding: "10px 12px", marginTop: 14 }}>
+                  Make a poster
+                </button>
+              )}
+
               {!demo && (
                 <div style={{ marginTop: 14 }}>
                   <button
@@ -295,6 +303,8 @@ export default function RunsMap({
           playing={playback.playing}
         />
       </div>
+
+      {posterOpen && <PosterDialog runs={runs} year={year} name={userName} theme={theme} onClose={() => setPosterOpen(false)} />}
     </div>
   );
 }
