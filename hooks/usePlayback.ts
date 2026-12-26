@@ -17,6 +17,7 @@ export type PlaybackState = {
   pause: () => void;
   setSpeed: (s: number) => void;
   scrubTo: (fraction: number) => void;
+  playFrom: (runIndex: number) => void;
   reset: () => void;
 };
 
@@ -80,6 +81,13 @@ export function usePlayback(runs: Run[]): PlaybackState {
     scrubTo: useCallback(
       (fraction: number) => setCursor(fraction * (totalPoints - 1)),
       [totalPoints]
+    ),
+    playFrom: useCallback(
+      (runIndex: number) => {
+        setCursor(runs.slice(0, runIndex).reduce((sum, r) => sum + r.points.length, 0));
+        setPlaying(true);
+      },
+      [runs]
     ),
     reset: useCallback(() => {
       setCursor(0);

@@ -6,11 +6,12 @@
 // 1970s NASA graphics standards manual: a red band, numbered sections, black
 // rules, square controls and a spec table.
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MapCanvas } from "@/components/MapCanvas";
 import { MonthChart } from "@/components/MonthChart";
+import { RunCard } from "@/components/RunCard";
 import { usePlayback } from "@/hooks/usePlayback";
 import type { Run, ViewMode } from "@/lib/types";
 import { buildHeat, type HeatLevel } from "@/lib/heat";
@@ -67,16 +68,40 @@ export default function RunsMap({
     [yearRuns, month]
   );
 
-  // The month carries over between years, so they can be compared, unless the
-  // new year has no runs in it.
-  const changeYear = (y: string) => {
-    setYear(y);
-    if (month !== null && !runsInYear(allRuns, y).some((r) => monthOf(r) === month)) setMonth(null);
-  };
   const totalKm = useMemo(() => runs.reduce((sum, r) => sum + r.distanceKm, 0), [runs]);
   const heat = useMemo(() => (mode === "heat" ? buildHeat(runs) : null), [runs, mode]);
   const playback = usePlayback(runs);
   const p = palettes[theme];
+
+  // The runs under the last click on the map, newest first, and which one is open.
+  const [picked, setPicked] = useState<{ runs: Run[]; index: number } | null>(null);
+  const pickRuns = useCallback(
+    (ids: string[]) => {
+      const under = new Set(ids);
+      const found = runs.filter((r) => under.has(r.id)).reverse();
+      setPicked(found.length > 0 ? { runs: found, index: 0 } : null);
+    },
+    [runs]
+  );
+  const closeCard = useCallback(() => setPicked(null), []);
+  const pickedRun = picked?.runs[picked.index] ?? null;
+
+  // Changing the year, month or view clears the pick, which may not be on the map
+  // any more. The month carries over between years, so they can be compared, unless
+  // the new year has no runs in it.
+  const changeYear = (y: string) => {
+    setYear(y);
+    if (month !== null && !runsInYear(allRuns, y).some((r) => monthOf(r) === month)) setMonth(null);
+    setPicked(null);
+  };
+  const changeMonth = (m: number | null) => {
+    setMonth(m);
+    setPicked(null);
+  };
+  const changeMode = (m: ViewMode) => {
+    setMode(m);
+    setPicked(null);
+  };
 
   return (
     <div style={{ position: "fixed", inset: 0, display: "flex", overflow: "hidden", background: p.bg, fontFamily: FONT }}>
@@ -148,7 +173,7 @@ export default function RunsMap({
                 {(["static", "heat", "playback"] as const).map((m, i) => (
                   <button
                     key={m}
-                    onClick={() => setMode(m)}
+                    onClick={() => changeMode(m)}
                     aria-pressed={mode === m}
                     style={{
                       ...cellStyle(mode === m, p),
@@ -239,7 +264,7 @@ export default function RunsMap({
 
             <section style={{ flex: 1 }}>
               <SectionHead number="3" title="Month" p={p} />
-              <MonthChart runs={yearRuns} month={month} onSelect={setMonth} p={p} />
+              <MonthChart runs={yearRuns} month={month} onSelect={changeMonth} p={p} />
             </section>
 
             <section>
@@ -314,7 +339,25 @@ export default function RunsMap({
           playbackPointIndex={playback.pointIndex}
           playbackSpeed={playback.speed}
           playing={playback.playing}
+          selectedId={pickedRun?.id ?? null}
+          onPick={pickRuns}
         />
+        {picked && pickedRun && (
+          <RunCard
+            run={pickedRun}
+            position={picked.index + 1}
+            count={picked.runs.length}
+            onStep={(by) =>
+              setPicked({ ...picked, index: (picked.index + by + picked.runs.length) % picked.runs.length })
+            }
+            onPlay={() => {
+              changeMode("playback");
+              playback.playFrom(Math.max(0, runs.findIndex((r) => r.id === pickedRun.id)));
+            }}
+            onClose={closeCard}
+            p={p}
+          />
+        )}
       </div>
     </div>
   );

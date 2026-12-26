@@ -2,7 +2,8 @@
 
 // Draws the filtered runs as Mapbox polylines: all at once (static), coloured by
 // how often each street is run (heat), or progressively revealed (playback).
-// During playback the camera follows the tip of the run being drawn.
+// During playback the camera follows the tip of the run being drawn. In the static
+// view, clicking a line picks the runs under it.
 
 import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
@@ -16,6 +17,9 @@ import { palettes, type Theme } from "@/lib/palette";
 const followZoom = (speed: number) => 14 - Math.log2(speed) / 2;
 const followLagSeconds = (speed: number) => 0.3 / Math.sqrt(speed);
 
+// How near a click has to land to a line; fingers get more room than a mouse.
+const pickRadiusPx = () => (window.matchMedia("(pointer: coarse)").matches ? 14 : 6);
+
 mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "";
 
 export function MapCanvas({
@@ -27,6 +31,8 @@ export function MapCanvas({
   playbackPointIndex,
   playbackSpeed,
   playing,
+  selectedId,
+  onPick,
 }: {
   runs: Run[];
   heat: Heat | null; // set in heat mode only
@@ -36,10 +42,16 @@ export function MapCanvas({
   playbackPointIndex: number;
   playbackSpeed: number;
   playing: boolean;
+  selectedId: string | null;
+  onPick: (runIds: string[]) => void; // every run under the click; empty for bare map
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const loadedRef = useRef(false);
+  const pickRef = useRef({ mode, onPick });
+  useEffect(() => {
+    pickRef.current = { mode, onPick };
+  }, [mode, onPick]);
   const followRef = useRef({
     target: null as [number, number] | null,
     zoom: null as number | null, // null once the user picks their own zoom
@@ -82,6 +94,26 @@ export function MapCanvas({
       if ((e as { originalEvent?: Event }).originalEvent) follow.zoom = null;
     });
 
+    const runIdsNear = ({ x, y }: mapboxgl.Point) => {
+      if (!loadedRef.current || pickRef.current.mode !== "static") return [];
+      const r = pickRadiusPx();
+      const features = map.queryRenderedFeatures(
+        [
+          [x - r, y - r],
+          [x + r, y + r],
+        ],
+        { layers: ["runs-line"] }
+      );
+      // A run can come back once per map tile it crosses.
+      return [...new Set(features.map((f) => String((f as { properties?: { id?: string } | null }).properties?.id)))];
+    };
+    map.on("click", (e) => {
+      if (pickRef.current.mode === "static") pickRef.current.onPick(runIdsNear(e.point));
+    });
+    map.on("mousemove", (e) => {
+      map.getCanvas().style.cursor = runIdsNear(e.point).length > 0 ? "pointer" : "";
+    });
+
     map.on("load", () => {
       loadedRef.current = true;
       map.addSource("runs", { type: "geojson", data: emptyFC() });
@@ -94,6 +126,14 @@ export function MapCanvas({
           "line-color": palettes[theme].red,
           "line-width": 2.5,
         },
+      });
+      map.addLayer({
+        id: "selected-line",
+        type: "line",
+        source: "runs",
+        filter: ["==", ["get", "id"], ""],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": palettes[theme].ink, "line-width": 4 },
       });
       map.addSource("heat", { type: "geojson", data: emptyFC() });
       map.addLayer({
@@ -120,6 +160,7 @@ export function MapCanvas({
         },
       });
       render();
+      highlight();
       if (mode === "playback") startFollowing();
       else fitToRuns();
     });
@@ -151,7 +192,7 @@ export function MapCanvas({
       if (points.length < 2) continue;
       lineFeatures.push({
         type: "Feature" as const,
-        properties: {},
+        properties: { id: run.id },
         geometry: { type: "LineString" as const, coordinates: points },
       });
     }
@@ -188,6 +229,14 @@ export function MapCanvas({
     } else {
       tipSource?.setData(emptyFC());
     }
+  }
+
+  // The picked run is drawn in ink over the others, which fade back.
+  function highlight() {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current) return;
+    map.setFilter("selected-line", ["==", ["get", "id"], selectedId ?? ""]);
+    map.setPaintProperty("runs-line", "line-color", selectedId ? palettes[theme].redFaded : palettes[theme].red);
   }
 
   function fitToRuns() {
@@ -255,6 +304,11 @@ export function MapCanvas({
     render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runs, heat, mode, playbackRunIndex, playbackPointIndex]);
+
+  useEffect(() => {
+    highlight();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
 
   // The all-runs and heat views fit every run; they refit when the run set changes
   // (e.g. year filter) and on the way back from playback, but not when switching
