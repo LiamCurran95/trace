@@ -1,14 +1,15 @@
 "use client";
 
-// Draws the filtered runs as Mapbox polylines, either all-at-once (static)
-// or progressively revealed (playback). During playback the camera follows the
-// tip of the run being drawn. In the static view, clicking a line picks the runs
-// under it.
+// Draws the filtered runs as Mapbox polylines: all at once (static), coloured by
+// how often each street is run (heat), or progressively revealed (playback).
+// During playback the camera follows the tip of the run being drawn. In the static
+// view, clicking a line picks the runs under it.
 
 import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
-import type { Run } from "@/lib/types";
+import type { Run, ViewMode } from "@/lib/types";
+import type { Heat } from "@/lib/heat";
 import { palettes, type Theme } from "@/lib/palette";
 
 // How closely the camera follows. Faster playback zooms out and tightens the
@@ -23,6 +24,7 @@ mapboxgl.accessToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "";
 
 export function MapCanvas({
   runs,
+  heat,
   mode,
   theme,
   playbackRunIndex,
@@ -33,7 +35,8 @@ export function MapCanvas({
   onPick,
 }: {
   runs: Run[];
-  mode: "static" | "playback";
+  heat: Heat | null; // set in heat mode only
+  mode: ViewMode;
   theme: Theme;
   playbackRunIndex: number;
   playbackPointIndex: number;
@@ -132,6 +135,18 @@ export function MapCanvas({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: { "line-color": palettes[theme].ink, "line-width": 4 },
       });
+      map.addSource("heat", { type: "geojson", data: emptyFC() });
+      map.addLayer({
+        id: "heat-line",
+        type: "line",
+        source: "heat",
+        // The most-run streets go on top.
+        layout: { "line-join": "round", "line-cap": "round", "line-sort-key": ["get", "level"] },
+        paint: {
+          "line-color": ["match", ["get", "level"], 0, palettes[theme].heat[0], 1, palettes[theme].heat[1], 2, palettes[theme].heat[2], palettes[theme].heat[3]],
+          "line-width": ["+", 2, ["get", "level"]],
+        },
+      });
       map.addSource("tip", { type: "geojson", data: emptyFC() });
       map.addLayer({
         id: "tip-point",
@@ -167,7 +182,7 @@ export function MapCanvas({
 
     const lineFeatures = [];
 
-    for (let i = 0; i < runs.length; i++) {
+    for (let i = 0; mode !== "heat" && i < runs.length; i++) {
       const run = runs[i];
       let points = run.points;
       if (mode === "playback") {
@@ -184,6 +199,16 @@ export function MapCanvas({
 
     const source = map.getSource("runs") as mapboxgl.GeoJSONSource | undefined;
     source?.setData({ type: "FeatureCollection", features: lineFeatures });
+
+    const heatSource = map.getSource("heat") as mapboxgl.GeoJSONSource | undefined;
+    heatSource?.setData({
+      type: "FeatureCollection",
+      features: (heat?.lines ?? []).map(({ level, points }) => ({
+        type: "Feature",
+        properties: { level },
+        geometry: { type: "LineString", coordinates: points },
+      })),
+    });
 
     const tipSource = map.getSource("tip") as mapboxgl.GeoJSONSource | undefined;
     if (mode === "playback" && runs[playbackRunIndex]) {
@@ -278,19 +303,21 @@ export function MapCanvas({
   useEffect(() => {
     render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runs, mode, playbackRunIndex, playbackPointIndex]);
+  }, [runs, heat, mode, playbackRunIndex, playbackPointIndex]);
 
   useEffect(() => {
     highlight();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
-  // The all-runs view fits every run; it refits when the run set changes (e.g.
-  // year filter) and on the way back from playback.
+  // The all-runs and heat views fit every run; they refit when the run set changes
+  // (e.g. year filter) and on the way back from playback, but not when switching
+  // between the two.
+  const inPlayback = mode === "playback";
   useEffect(() => {
-    if (mode === "static") fitToRuns();
+    if (!inPlayback) fitToRuns();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runs, mode]);
+  }, [runs, inPlayback]);
 
   // Entering playback or changing speed sets the zoom, replacing the user's own.
   useEffect(() => {

@@ -10,6 +10,7 @@ export type Palette = {
   red: string; // the one accent
   redFaded: string; // runs behind a picked one; solid, as see-through lines blotch where they overlap
   onInk: string; // text on an ink-filled button
+  heat: [string, string, string, string]; // heat view, least to most run; checked for contrast on the map
 };
 
 export type Theme = "dark" | "light";
@@ -28,6 +29,7 @@ export const palettes: Record<Theme, Palette> = {
     red: NASA_RED,
     redFaded: "#f8c3bb",
     onInk: "#ffffff",
+    heat: ["#f08a78", "#fc3d21", "#b81f0b", "#6e1005"],
   },
   dark: {
     bg: "#000000",
@@ -38,5 +40,6 @@ export const palettes: Record<Theme, Palette> = {
     red: NASA_RED,
     redFaded: "#6b2c22",
     onInk: "#000000",
+    heat: ["#a83c28", "#e8432a", "#ff8a70", "#ffd9cc"],
   },
 } as const;
