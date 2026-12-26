@@ -12,7 +12,8 @@ import { useRouter } from "next/navigation";
 import { MapCanvas } from "@/components/MapCanvas";
 import { MonthChart } from "@/components/MonthChart";
 import { usePlayback } from "@/hooks/usePlayback";
-import type { Run } from "@/lib/types";
+import type { Run, ViewMode } from "@/lib/types";
+import { buildHeat, type HeatLevel } from "@/lib/heat";
 import { FONT, palettes, type Palette, type Theme } from "@/lib/palette";
 import { signOutAction } from "@/app/actions";
 
@@ -28,7 +29,7 @@ export default function RunsMap({
   const router = useRouter();
   const [year, setYear] = useState<string>("all");
   const [month, setMonth] = useState<number | null>(null); // 0-11
-  const [mode, setMode] = useState<"static" | "playback">("static");
+  const [mode, setMode] = useState<ViewMode>("static");
   const [navOpen, setNavOpen] = useState(false); // narrow screens only
   const [theme, setTheme] = useState<Theme>("light");
   const [importState, setImportState] = useState<
@@ -73,6 +74,7 @@ export default function RunsMap({
     if (month !== null && !runsInYear(allRuns, y).some((r) => monthOf(r) === month)) setMonth(null);
   };
   const totalKm = useMemo(() => runs.reduce((sum, r) => sum + r.distanceKm, 0), [runs]);
+  const heat = useMemo(() => (mode === "heat" ? buildHeat(runs) : null), [runs, mode]);
   const playback = usePlayback(runs);
   const p = palettes[theme];
 
@@ -142,22 +144,25 @@ export default function RunsMap({
 
             <section>
               <SectionHead number="1" title="View" p={p} />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: `1px solid ${p.ink}` }}>
-                {(["static", "playback"] as const).map((m, i) => (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", border: `1px solid ${p.ink}` }}>
+                {(["static", "heat", "playback"] as const).map((m, i) => (
                   <button
                     key={m}
                     onClick={() => setMode(m)}
+                    aria-pressed={mode === m}
                     style={{
                       ...cellStyle(mode === m, p),
                       border: "none",
-                      borderLeft: i === 1 ? `1px solid ${p.ink}` : "none",
-                      padding: "10px 12px",
+                      borderLeft: i > 0 ? `1px solid ${p.ink}` : "none",
+                      padding: "10px 0",
                     }}
                   >
-                    {m === "static" ? "All runs" : "Playback"}
+                    {VIEW_LABELS[m]}
                   </button>
                 ))}
               </div>
+
+              {heat && heat.levels.length > 0 && <HeatKey levels={heat.levels} p={p} />}
 
               {mode === "playback" && (
                 <div style={{ marginTop: 12 }}>
@@ -302,6 +307,7 @@ export default function RunsMap({
       <div style={{ position: "relative", flex: 1, isolation: "isolate" }}>
         <MapCanvas
           runs={runs}
+          heat={heat}
           mode={mode}
           theme={theme}
           playbackRunIndex={playback.runIndex}
@@ -310,6 +316,24 @@ export default function RunsMap({
           playing={playback.playing}
         />
       </div>
+    </div>
+  );
+}
+
+const VIEW_LABELS: Record<ViewMode, string> = { static: "All runs", heat: "Heat", playback: "Playback" };
+
+function HeatKey({ levels, p }: { levels: HeatLevel[]; p: Palette }) {
+  return (
+    <div style={{ marginTop: 12, fontSize: 11 }}>
+      <div style={{ color: p.muted, marginBottom: 6 }}>Runs along each street</div>
+      <ul style={{ display: "grid", gridTemplateColumns: `repeat(${levels.length}, 1fr)`, gap: 2, listStyle: "none", fontVariantNumeric: "tabular-nums" }}>
+        {levels.map(({ from, to }, i) => (
+          <li key={from}>
+            <span style={{ display: "block", height: 8, background: p.heat[i], marginBottom: 4 }} />
+            {from === to ? from : `${from}–${to}`}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
