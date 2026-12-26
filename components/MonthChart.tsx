@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { Run } from "@/lib/types";
 import { FONT, type Palette } from "@/lib/palette";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const HEIGHT = 72;
 
 const km = (value: number) => `${Math.round(value).toLocaleString("en-GB")} km`;
