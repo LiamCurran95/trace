@@ -10,9 +10,11 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MapCanvas } from "@/components/MapCanvas";
+import { MonthChart } from "@/components/MonthChart";
 import { PosterDialog } from "@/components/PosterDialog";
 import { usePlayback } from "@/hooks/usePlayback";
-import type { Run } from "@/lib/types";
+import type { Run, ViewMode } from "@/lib/types";
+import { buildHeat, type HeatLevel } from "@/lib/heat";
 import { FONT, palettes, type Palette, type Theme } from "@/lib/palette";
 import { signOutAction } from "@/app/actions";
 
@@ -27,7 +29,8 @@ export default function RunsMap({
 }) {
   const router = useRouter();
   const [year, setYear] = useState<string>("all");
-  const [mode, setMode] = useState<"static" | "playback">("static");
+  const [month, setMonth] = useState<number | null>(null); // 0-11
+  const [mode, setMode] = useState<ViewMode>("static");
   const [navOpen, setNavOpen] = useState(false); // narrow screens only
   const [posterOpen, setPosterOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("light");
@@ -60,11 +63,20 @@ export default function RunsMap({
     allRuns.forEach((r) => counts.set(r.date.slice(0, 4), (counts.get(r.date.slice(0, 4)) ?? 0) + 1));
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [allRuns]);
+  const yearRuns = useMemo(() => runsInYear(allRuns, year), [allRuns, year]);
   const runs = useMemo(
-    () => (year === "all" ? allRuns : allRuns.filter((r) => r.date.startsWith(year))),
-    [allRuns, year]
+    () => (month === null ? yearRuns : yearRuns.filter((r) => monthOf(r) === month)),
+    [yearRuns, month]
   );
+
+  // The month carries over between years, so they can be compared, unless the
+  // new year has no runs in it.
+  const changeYear = (y: string) => {
+    setYear(y);
+    if (month !== null && !runsInYear(allRuns, y).some((r) => monthOf(r) === month)) setMonth(null);
+  };
   const totalKm = useMemo(() => runs.reduce((sum, r) => sum + r.distanceKm, 0), [runs]);
+  const heat = useMemo(() => (mode === "heat" ? buildHeat(runs) : null), [runs, mode]);
   const playback = usePlayback(runs);
   const p = palettes[theme];
 
@@ -134,22 +146,25 @@ export default function RunsMap({
 
             <section>
               <SectionHead number="1" title="View" p={p} />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: `1px solid ${p.ink}` }}>
-                {(["static", "playback"] as const).map((m, i) => (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", border: `1px solid ${p.ink}` }}>
+                {(["static", "heat", "playback"] as const).map((m, i) => (
                   <button
                     key={m}
                     onClick={() => setMode(m)}
+                    aria-pressed={mode === m}
                     style={{
                       ...cellStyle(mode === m, p),
                       border: "none",
-                      borderLeft: i === 1 ? `1px solid ${p.ink}` : "none",
-                      padding: "10px 12px",
+                      borderLeft: i > 0 ? `1px solid ${p.ink}` : "none",
+                      padding: "10px 0",
                     }}
                   >
-                    {m === "static" ? "All runs" : "Playback"}
+                    {VIEW_LABELS[m]}
                   </button>
                 ))}
               </div>
+
+              {heat && heat.levels.length > 0 && <HeatKey levels={heat.levels} p={p} />}
 
               {mode === "playback" && (
                 <div style={{ marginTop: 12 }}>
@@ -208,15 +223,15 @@ export default function RunsMap({
               )}
             </section>
 
-            <section style={{ flex: 1 }}>
+            <section>
               <SectionHead number="2" title="Year" p={p} />
               <div style={{ display: "flex", flexDirection: "column" }}>
-                <button onClick={() => setYear("all")} style={rowStyle(year === "all", p)}>
+                <button onClick={() => changeYear("all")} style={rowStyle(year === "all", p)}>
                   <span>All years</span>
                   <span>{allRuns.length}</span>
                 </button>
                 {runsPerYear.map(([y, count]) => (
-                  <button key={y} onClick={() => setYear(y)} style={rowStyle(year === y, p)}>
+                  <button key={y} onClick={() => changeYear(y)} style={rowStyle(year === y, p)}>
                     <span>{y}</span>
                     <span>{count}</span>
                   </button>
@@ -224,8 +239,13 @@ export default function RunsMap({
               </div>
             </section>
 
+            <section style={{ flex: 1 }}>
+              <SectionHead number="3" title="Month" p={p} />
+              <MonthChart runs={yearRuns} month={month} onSelect={setMonth} p={p} />
+            </section>
+
             <section>
-              <SectionHead number="3" title="Data" p={p} />
+              <SectionHead number="4" title="Data" p={p} />
               <dl style={{ display: "grid", gridTemplateColumns: "1fr auto", fontSize: 12, rowGap: 6, fontVariantNumeric: "tabular-nums" }}>
                 <dt style={{ color: p.muted }}>Runs shown</dt>
                 <dd>{runs.length}</dd>
@@ -295,6 +315,7 @@ export default function RunsMap({
       <div style={{ position: "relative", flex: 1, isolation: "isolate" }}>
         <MapCanvas
           runs={runs}
+          heat={heat}
           mode={mode}
           theme={theme}
           playbackRunIndex={playback.runIndex}
@@ -304,10 +325,32 @@ export default function RunsMap({
         />
       </div>
 
-      {posterOpen && <PosterDialog runs={runs} year={year} name={userName} theme={theme} onClose={() => setPosterOpen(false)} />}
+      {posterOpen && <PosterDialog runs={runs} year={year} month={month} name={userName} theme={theme} onClose={() => setPosterOpen(false)} />}
     </div>
   );
 }
+
+const VIEW_LABELS: Record<ViewMode, string> = { static: "All runs", heat: "Heat", playback: "Playback" };
+
+function HeatKey({ levels, p }: { levels: HeatLevel[]; p: Palette }) {
+  return (
+    <div style={{ marginTop: 12, fontSize: 11 }}>
+      <div style={{ color: p.muted, marginBottom: 6 }}>Runs along each street</div>
+      <ul style={{ display: "grid", gridTemplateColumns: `repeat(${levels.length}, 1fr)`, gap: 2, listStyle: "none", fontVariantNumeric: "tabular-nums" }}>
+        {levels.map(({ from, to }, i) => (
+          <li key={from}>
+            <span style={{ display: "block", height: 8, background: p.heat[i], marginBottom: 4 }} />
+            {from === to ? from : `${from}–${to}`}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const monthOf = (run: Run) => Number(run.date.slice(5, 7)) - 1;
+
+const runsInYear = (runs: Run[], year: string) => (year === "all" ? runs : runs.filter((r) => r.date.startsWith(year)));
 
 function SectionHead({ number, title, p }: { number: string; title: string; p: Palette }) {
   return (

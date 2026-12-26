@@ -9,6 +9,7 @@ export type Palette = {
   faint: string; // hairlines
   red: string; // the one accent
   onInk: string; // text on an ink-filled button
+  heat: [string, string, string, string]; // heat view, least to most run; checked for contrast on the map
 };
 
 export type Theme = "dark" | "light";
@@ -26,6 +27,7 @@ export const palettes: Record<Theme, Palette> = {
     faint: "#d6d6d3",
     red: NASA_RED,
     onInk: "#ffffff",
+    heat: ["#f08a78", "#fc3d21", "#b81f0b", "#6e1005"],
   },
   dark: {
     bg: "#000000",
@@ -35,5 +37,6 @@ export const palettes: Record<Theme, Palette> = {
     faint: "#333333",
     red: NASA_RED,
     onInk: "#000000",
+    heat: ["#a83c28", "#e8432a", "#ff8a70", "#ffd9cc"],
   },
 } as const;
